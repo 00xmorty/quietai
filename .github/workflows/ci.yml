@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax check
+        run: python3 -m py_compile quietai
+
+      - name: Built-in self-test
+        run: python3 quietai --self-test
+
+      - name: Full test suite
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: python3 -m unittest discover -s test -v
+
+      - name: Smoke run (text + JSON)
+        run: |
+          set +e
+          python3 quietai > /tmp/quietai.txt 2>&1
+          rc=$?
+          set -e
+          cat /tmp/quietai.txt
+          echo "audit exit code: $rc (0=clean, 1=a surface is active, 2=not macOS)"
+          case "$rc" in 0|1|2) ;; *) echo "unexpected exit code"; exit 1 ;; esac
+          python3 quietai --json > /tmp/quietai.json
+          python3 - <<'PY'
+          import json
+          data = json.load(open("/tmp/quietai.json"))
+          assert data["read_only"] is True
+          assert set(data["surfaces"]) == {"menu.ask_siri", "writing.lightweight_ui", "assistant.enabled"}
+          for name, surf in data["surfaces"].items():
+              assert surf["status"] in {"ACTIVE", "INACTIVE", "ABSENT", "UNKNOWN", "NOT_APPLICABLE"}, (name, surf)
+          print("json ok:", {k: v["status"] for k, v in data["surfaces"].items()})
+          PY
+
+      - name: Ensure the tool stays read-only
+        run: |
+          set -e
+          if grep -nE 'defaults (write|delete|import)|plutil -replace|sudo |shell=True|os\.system' quietai; then
+            echo "forbidden write construct found in quietai"; exit 1
+          fi
+          echo "read-only guarantee holds"
