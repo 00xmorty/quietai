@@ -40,7 +40,12 @@ jobs:
           cat /tmp/quietai.txt
           echo "audit exit code: $rc (0=clean, 1=a surface is active, 2=not macOS)"
           case "$rc" in 0|1|2) ;; *) echo "unexpected exit code"; exit 1 ;; esac
+          set +e
           python3 quietai --json > /tmp/quietai.json
+          jrc=$?
+          set -e
+          echo "json exit code: $jrc (0, 1 or 2 expected)"
+          case "$jrc" in 0|1|2) ;; *) echo "unexpected json exit code"; exit 1 ;; esac
           python3 - <<'PY'
           import json
           data = json.load(open("/tmp/quietai.json"))
